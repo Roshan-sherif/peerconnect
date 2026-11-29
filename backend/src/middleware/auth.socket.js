@@ -35,7 +35,6 @@ const token = socket.request.headers.cookie
     }
 
     socket.user = user;
-
     next();
 } catch (error) {
     console.error("Socket authentication failed:", error.message);

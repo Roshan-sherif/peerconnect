@@ -107,42 +107,54 @@ export default function RoomPage() {
   // SOCKET.IO CONNECTION
   // ==========================================
 
-  useEffect(() => {
-    if (!inviteCode) return;
 
-    const handleConnect = () => {
-      console.log("Socket connected:", socket.id);
+useEffect(() => {
+  if (!inviteCode) return;
 
-      socket.emit("join-room", { inviteCode }, (response) => {
-        console.log(response)
-        if (response?.success) {
-          console.log("Joined socket room successfully");
-          console.log("Database room ID:", response.roomId);
-        } else {
-          console.error(
-            "Failed to join socket room:",
-            response?.message
-          );
-        }
-      });
-    };
+  const handleConnect = () => {
+    console.log("Socket connected:", socket.id);
 
-    const handleConnectError = (err) => {
-      console.error("Socket connection error:", err.message);
-    };
+    socket.emit("join-room", { inviteCode }, (response) => {
+      console.log(response);
 
-    socket.on("connect", handleConnect);
-    socket.on("connect_error", handleConnectError);
+      if (response?.success) {
+        console.log("Joined socket room successfully");
+        console.log("Database room ID:", response.roomId);
+      } else {
+        console.error("Failed to join socket room:", response?.message);
+      }
+    });
+  };
 
-    socket.connect();
+  const handleConnectError = (err) => {
+    console.error("Socket connection error:", err.message);
+  };
 
-    return () => {
-      socket.off("connect", handleConnect);
-      socket.off("connect_error", handleConnectError);
-      socket.disconnect();
-    };
-  }, [inviteCode]);
+  const handleRoomPresence = (data) => {
+    console.log("Current online users:", data.onlineUserIds);
+  };
 
+  const handlePresenceUpdate = (data) => {
+    console.log(
+      `User ${data.userId} is ${data.isOnline ? "online" : "offline"}`
+    );
+  };
+
+  socket.on("connect", handleConnect);
+  socket.on("connect_error", handleConnectError);
+  socket.on("room-presence", handleRoomPresence);
+  socket.on("presence-update", handlePresenceUpdate);
+
+  socket.connect();
+
+  return () => {
+    socket.off("connect", handleConnect);
+    socket.off("connect_error", handleConnectError);
+    socket.off("room-presence", handleRoomPresence);
+    socket.off("presence-update", handlePresenceUpdate);
+    socket.disconnect();
+  };
+}, [inviteCode]);
   // ==========================================
   // LOADING AND ERROR SCREENS
   // ==========================================
