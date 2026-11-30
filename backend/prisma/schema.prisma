@@ -20,6 +20,7 @@ model User {
 
   ownedRooms  Room[]       @relation("OwnedRooms")
   memberships RoomMember[]
+  sentMessages Message[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -34,6 +35,7 @@ model Room {
 
   owner   User         @relation("OwnedRooms", fields: [ownerId], references: [id])
   members RoomMember[]
+  messages Message[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -51,4 +53,18 @@ model RoomMember {
 
   @@unique([roomId, userId])
   @@index([userId])
+}
+
+model Message{
+  id Int
+  content String
+  senderId Int
+  roomId Int
+  createdAt DateTime @default(now())
+
+  sender User @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  room   Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+@@index([roomId,createdAt])
+
 }
