@@ -5,8 +5,10 @@ const {
     getOnlineUserIds,
     removeSocketFromRoom
 } = require("./presence.socket");
+const registerChatHandlers = require("./chat.socket");
 
 const registerRoomHandlers = (io, socket) => {
+
     socket.on("join-room", async (data, callback) => {
 
         try {

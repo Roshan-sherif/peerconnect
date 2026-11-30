@@ -4,12 +4,16 @@ const registerRoomHandlers = require("./room.socket");
 const {
     removeSocketFromRoom,
 } = require("./presence.socket");
+const registerChatHandlers = require("./chat.socket");
 
 const registerSocketHandlers = (io) => {
     io.on("connection", (socket) => {
         console.log("User connected:", socket.id);
 
+        
         registerRoomHandlers(io, socket);
+        registerChatHandlers(io, socket);
+
 
         // Detect when a socket is disconnecting
         socket.on("disconnecting", () => {

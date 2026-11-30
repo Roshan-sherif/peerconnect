@@ -1,4 +1,4 @@
-
+import { getRoomMessages } from "../../api/chat.api";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import Editor from "@monaco-editor/react";
@@ -20,6 +20,7 @@ import {
   Paperclip,
   PhoneOff,
   Play,
+  ReceiptPoundSterling,
   Send,
   Smile,
   Users,
@@ -29,6 +30,17 @@ import {
 import { Button } from "@/components/ui/button";
 import { getRoomByInviteCode } from "../../api/room.api";
 import { socket } from "../../api/socket";
+
+const formatMessage = (message) => ({
+  id: message.id,
+  sender: message.sender?.name || "Unknown",
+  senderId: message.sender?.id,
+  time: new Date(message.createdAt).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  }),
+  text: message.content,
+});
 
 export default function RoomPage() {
   const { inviteCode } = useParams();
@@ -46,6 +58,10 @@ export default function RoomPage() {
   const [chatMessage, setChatMessage] = useState("");
   const [messages, setMessages] = useState([]);
 
+  // Live room presence
+  const [onlineUserIds, setOnlineUserIds] = useState([]);
+  const [onlineNotification, setOnlineNotification] = useState(null);
+
   const [allowEditing, setAllowEditing] = useState(true);
   const [allowRunCode, setAllowRunCode] = useState(true);
   const [allowChat, setAllowChat] = useState(true);
@@ -53,7 +69,6 @@ export default function RoomPage() {
   // ==========================================
   // FETCH ROOM USING INVITE CODE
   // ==========================================
-
   useEffect(() => {
     let cancelled = false;
 
@@ -106,6 +121,25 @@ export default function RoomPage() {
   // ==========================================
   // SOCKET.IO CONNECTION
   // ==========================================
+useEffect(() => {
+  if (!room?.id) return;
+
+  const fetchMessages = async () => {
+    try {
+      const roomId=room.id
+      const response = await getRoomMessages(roomId);
+
+      if (response.data.success) {
+        console.log(response.data)
+        setMessages(response.data.messages.map(formatMessage));
+      }
+    } catch (error) {
+      console.error("Failed to fetch messages:", error);
+    }
+  };
+
+  fetchMessages();
+}, [room?.id]);
 
 
 useEffect(() => {
@@ -130,21 +164,49 @@ useEffect(() => {
     console.error("Socket connection error:", err.message);
   };
 
+  // Initial snapshot: set the complete online-user list without notifications.
   const handleRoomPresence = (data) => {
-    console.log("Current online users:", data.onlineUserIds);
+    setOnlineUserIds((data?.onlineUserIds || []).map(String));
   };
 
+  const handleReceiveMessage = (message) => {
+    console.log(message)
+  setMessages((previous) => {    
+
+    if (previous.some((item) => item.id === message.id)) {
+      return previous;
+    }
+
+    return [...previous, formatMessage(message)];
+  });
+};
+
+  // Live updates: add/remove users and notify when someone comes online.
   const handlePresenceUpdate = (data) => {
-    console.log(
-      `User ${data.userId} is ${data.isOnline ? "online" : "offline"}`
-    );
+    if (data?.userId == null) return;
+
+    const userId = String(data.userId);
+
+    setOnlineUserIds((previous) => {
+      if (data.isOnline) {
+        return previous.includes(userId)
+          ? previous
+          : [...previous, userId];
+      }
+
+      return previous.filter((id) => id !== userId);
+    });
+
+    if (data.isOnline) {
+      setOnlineNotification({ userId, id: Date.now() });
+    }
   };
 
   socket.on("connect", handleConnect);
   socket.on("connect_error", handleConnectError);
   socket.on("room-presence", handleRoomPresence);
   socket.on("presence-update", handlePresenceUpdate);
-
+socket.on("receive-message", handleReceiveMessage);
   socket.connect();
 
   return () => {
@@ -152,9 +214,22 @@ useEffect(() => {
     socket.off("connect_error", handleConnectError);
     socket.off("room-presence", handleRoomPresence);
     socket.off("presence-update", handlePresenceUpdate);
+    socket.off("receive-message", handleReceiveMessage);
     socket.disconnect();
   };
 }, [inviteCode]);
+
+  // Automatically dismiss the online notification after four seconds.
+  useEffect(() => {
+    if (!onlineNotification) return;
+
+    const timeoutId = setTimeout(() => {
+      setOnlineNotification(null);
+    }, 4000);
+
+    return () => clearTimeout(timeoutId);
+  }, [onlineNotification]);
+
   // ==========================================
   // LOADING AND ERROR SCREENS
   // ==========================================
@@ -194,34 +269,39 @@ useEffect(() => {
     name: member.user.name,
     email: member.user.email,
     isHost: member.role === "OWNER",
-    isOnline: true,
+    isOnline: onlineUserIds.includes(String(member.user.id)),
   }));
 
   // ==========================================
   // CHAT MESSAGE
   // ==========================================
 
-  const sendMessage = (event) => {
-    event?.preventDefault();
+const sendMessage = (event) => {
+  event.preventDefault();
 
-    if (!allowChat || !chatMessage.trim()) return;
+  if (!allowChat || !chatMessage.trim()) return;
 
-    setMessages((previous) => [
-      ...previous,
-      {
-        id: `${Date.now()}-${Math.random()}`,
-        sender: "You",
-        time: new Date().toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-        text: chatMessage.trim(),
-      },
-    ]);
+  if (!socket.connected) {
+    console.error("Socket is not connected");
+    return;
+  }
 
-    setChatMessage("");
-  };
-
+  socket.emit(
+    "send-message",
+    {
+      roomId: room.id,
+      content: chatMessage.trim(),
+    },
+    (response) => {
+      if (response?.success) {
+        console.log("Message sent successfully:", response);
+        setChatMessage("");
+      } else {
+        console.error("Message failed:", response?.message);
+      }
+    }
+  );
+};
   // ==========================================
   // COPY INVITE CODE
   // ==========================================
@@ -290,6 +370,29 @@ useEffect(() => {
 
   return (
     <div className="h-screen flex flex-col bg-slate-50 overflow-hidden">
+      {onlineNotification && (
+        <div
+          key={onlineNotification.id}
+          className="fixed top-16 right-4 z-50 bg-white border border-slate-200 shadow-lg rounded-lg px-4 py-3 flex items-center gap-3"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="w-2.5 h-2.5 bg-green-500 rounded-full shrink-0" />
+          <p className="text-sm text-slate-700">
+            {room.members?.find(
+              (member) => String(member.user.id) === onlineNotification.userId
+            )?.user.name || "A participant"} is online
+          </p>
+          <button
+            type="button"
+            onClick={() => setOnlineNotification(null)}
+            className="text-slate-400 hover:text-slate-700 ml-2"
+            aria-label="Dismiss notification"
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       {/* ==========================================
           TOP NAVBAR

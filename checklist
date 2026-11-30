@@ -6,3 +6,12 @@ Handle expired/invalid cookie without requiring refresh
  Auth error handling
 
 Profile - incomplete
+
+
+roompresent :
+
+Browser close → offline	Needs verification
+Refresh → reconnect correctly	Needs verification
+Internet loss → offline	Needs verification
+Reconnection → online	Needs verification
+Multiple tabs → prevent false offline	Needs verification

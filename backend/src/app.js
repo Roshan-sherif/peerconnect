@@ -3,9 +3,10 @@ const cors = require("cors");
 const helmet = require("helmet");
 const morgan = require("morgan");
 const cookieParser = require("cookie-parser");
+
 require("dotenv").config();
 
-
+const chatRoutes = require("./routes/chat.routes");
 const authRoutes=require('./routes/auth.routes')
 const roomRoutes=require('./routes/room.routes')
 const { room } = require("./config/prisma");
@@ -27,5 +28,7 @@ app.use(cookieParser())
 app.use('/api/auth',authRoutes)
 app.use('/api/room',roomRoutes)
 
+
+app.use("/api/chat", chatRoutes);
 
 module.exports = app;
