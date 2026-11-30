@@ -181,6 +181,9 @@ useEffect(() => {
   });
 };
 
+const handleCodeEditor=(data)=>{
+setCode(data.code)
+}
   // Live updates: add/remove users and notify when someone comes online.
   const handlePresenceUpdate = (data) => {
     if (data?.userId == null) return;
@@ -206,7 +209,8 @@ useEffect(() => {
   socket.on("connect_error", handleConnectError);
   socket.on("room-presence", handleRoomPresence);
   socket.on("presence-update", handlePresenceUpdate);
-socket.on("receive-message", handleReceiveMessage);
+  socket.on("receive-message", handleReceiveMessage);
+  socket.on('code-update',handleCodeEditor)
   socket.connect();
 
   return () => {
@@ -215,6 +219,8 @@ socket.on("receive-message", handleReceiveMessage);
     socket.off("room-presence", handleRoomPresence);
     socket.off("presence-update", handlePresenceUpdate);
     socket.off("receive-message", handleReceiveMessage);
+      socket.off('code-update',handleCodeEditor)
+
     socket.disconnect();
   };
 }, [inviteCode]);
@@ -302,6 +308,34 @@ const sendMessage = (event) => {
     }
   );
 };
+
+const sendCode = (event) => {
+  event.preventDefault();
+
+  if (!allowChat || !chatMessage.trim()) return;
+
+  if (!socket.connected) {
+    console.error("Socket is not connected");
+    return;
+  }
+
+  socket.emit(
+    "code-change",
+    {
+      roomId: room.id,
+      content: chatMessage.trim(),
+    },
+    (response) => {
+      if (response?.success) {
+        console.log("Message sent successfully:", response);
+        setChatMessage("");
+      } else {
+        console.error("Message failed:", response?.message);
+      }
+    }
+  );
+};
+
   // ==========================================
   // COPY INVITE CODE
   // ==========================================
@@ -832,8 +866,18 @@ const sendMessage = (event) => {
                 language={language}
                 theme="light"
                 value={code}
-                onChange={(value) => setCode(value || "")}
-                options={{
+onChange={(value) => {
+  const updatedCode = value || "";
+
+  setCode(updatedCode);
+
+  if (socket.connected && room?.id) {
+    socket.emit("code-change", {
+      roomId: room.id,
+      code: updatedCode,
+    });
+  }
+}}                options={{
                   minimap: { enabled: false },
                   fontSize: 14,
                   wordWrap: "on",

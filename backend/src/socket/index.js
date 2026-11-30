@@ -1,6 +1,6 @@
 
 const registerRoomHandlers = require("./room.socket");
-
+const registerCodeEditorHandler=require('./codeEditor.socket')
 const {
     removeSocketFromRoom,
 } = require("./presence.socket");
@@ -13,6 +13,7 @@ const registerSocketHandlers = (io) => {
         
         registerRoomHandlers(io, socket);
         registerChatHandlers(io, socket);
+        registerCodeEditorHandler(io,socket)
 
 
         // Detect when a socket is disconnecting
