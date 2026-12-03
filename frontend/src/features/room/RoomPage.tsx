@@ -1,5 +1,5 @@
 import { getRoomMessages } from "../../api/chat.api";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import Editor from "@monaco-editor/react";
 import {
@@ -7,6 +7,7 @@ import {
   PanelGroup,
   PanelResizeHandle,
 } from "react-resizable-panels";
+
 import {
   ArrowLeft,
   Code2,
@@ -46,6 +47,17 @@ export default function RoomPage() {
   const { inviteCode } = useParams();
   const navigate = useNavigate();
 
+  const [localStream, setLocalStream] = useState(null);
+  const [isCameraOn, setIsCameraOn] = useState(true);
+  const [isMicOn, setIsMicOn] = useState(true);
+
+  const [remoteStream, setRemoteStream] = useState(null);
+
+const peerConnectionRef = useRef(null);
+const remoteVideoRef = useRef(null);
+
+  const localVideoRef = useRef(null);
+
   const [room, setRoom] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
@@ -65,6 +77,35 @@ export default function RoomPage() {
   const [allowEditing, setAllowEditing] = useState(true);
   const [allowRunCode, setAllowRunCode] = useState(true);
   const [allowChat, setAllowChat] = useState(true);
+
+
+
+  useEffect(() => {
+    let stream;
+
+    const startCamera = async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: true,
+        });
+
+        setLocalStream(stream);
+
+        if (localVideoRef.current) {
+          localVideoRef.current.srcObject = stream;
+        }
+      } catch (error) {
+        console.error("Camera or microphone access failed:", error);
+      }
+    };
+
+    startCamera();
+
+    return () => {
+      stream?.getTracks().forEach((track) => track.stop());
+    };
+  }, []);
 
   // ==========================================
   // FETCH ROOM USING INVITE CODE
@@ -100,8 +141,8 @@ export default function RoomPage() {
           setRoom(null);
           setError(
             err?.response?.data?.message ||
-              err?.message ||
-              "Unable to open room"
+            err?.message ||
+            "Unable to open room"
           );
         }
       } finally {
@@ -121,109 +162,109 @@ export default function RoomPage() {
   // ==========================================
   // SOCKET.IO CONNECTION
   // ==========================================
-useEffect(() => {
-  if (!room?.id) return;
+  useEffect(() => {
+    if (!room?.id) return;
 
-  const fetchMessages = async () => {
-    try {
-      const roomId=room.id
-      const response = await getRoomMessages(roomId);
+    const fetchMessages = async () => {
+      try {
+        const roomId = room.id
+        const response = await getRoomMessages(roomId);
 
-      if (response.data.success) {
-        console.log(response.data)
-        setMessages(response.data.messages.map(formatMessage));
+        if (response.data.success) {
+          console.log(response.data)
+          setMessages(response.data.messages.map(formatMessage));
+        }
+      } catch (error) {
+        console.error("Failed to fetch messages:", error);
       }
-    } catch (error) {
-      console.error("Failed to fetch messages:", error);
+    };
+
+    fetchMessages();
+  }, [room?.id]);
+
+
+  useEffect(() => {
+    if (!inviteCode) return;
+
+    const handleConnect = () => {
+      console.log("Socket connected:", socket.id);
+
+      socket.emit("join-room", { inviteCode }, (response) => {
+        console.log(response);
+
+        if (response?.success) {
+          console.log("Joined socket room successfully");
+          console.log("Database room ID:", response.roomId);
+        } else {
+          console.error("Failed to join socket room:", response?.message);
+        }
+      });
+    };
+
+    const handleConnectError = (err) => {
+      console.error("Socket connection error:", err.message);
+    };
+
+    // Initial snapshot: set the complete online-user list without notifications.
+    const handleRoomPresence = (data) => {
+      setOnlineUserIds((data?.onlineUserIds || []).map(String));
+    };
+
+    const handleReceiveMessage = (message) => {
+      console.log(message)
+      setMessages((previous) => {
+
+        if (previous.some((item) => item.id === message.id)) {
+          return previous;
+        }
+
+        return [...previous, formatMessage(message)];
+      });
+    };
+
+    const handleCodeEditor = (data) => {
+      setCode(data.code)
     }
-  };
+    // Live updates: add/remove users and notify when someone comes online.
+    const handlePresenceUpdate = (data) => {
+      if (data?.userId == null) return;
 
-  fetchMessages();
-}, [room?.id]);
+      const userId = String(data.userId);
 
+      setOnlineUserIds((previous) => {
+        if (data.isOnline) {
+          return previous.includes(userId)
+            ? previous
+            : [...previous, userId];
+        }
 
-useEffect(() => {
-  if (!inviteCode) return;
+        return previous.filter((id) => id !== userId);
+      });
 
-  const handleConnect = () => {
-    console.log("Socket connected:", socket.id);
-
-    socket.emit("join-room", { inviteCode }, (response) => {
-      console.log(response);
-
-      if (response?.success) {
-        console.log("Joined socket room successfully");
-        console.log("Database room ID:", response.roomId);
-      } else {
-        console.error("Failed to join socket room:", response?.message);
-      }
-    });
-  };
-
-  const handleConnectError = (err) => {
-    console.error("Socket connection error:", err.message);
-  };
-
-  // Initial snapshot: set the complete online-user list without notifications.
-  const handleRoomPresence = (data) => {
-    setOnlineUserIds((data?.onlineUserIds || []).map(String));
-  };
-
-  const handleReceiveMessage = (message) => {
-    console.log(message)
-  setMessages((previous) => {    
-
-    if (previous.some((item) => item.id === message.id)) {
-      return previous;
-    }
-
-    return [...previous, formatMessage(message)];
-  });
-};
-
-const handleCodeEditor=(data)=>{
-setCode(data.code)
-}
-  // Live updates: add/remove users and notify when someone comes online.
-  const handlePresenceUpdate = (data) => {
-    if (data?.userId == null) return;
-
-    const userId = String(data.userId);
-
-    setOnlineUserIds((previous) => {
       if (data.isOnline) {
-        return previous.includes(userId)
-          ? previous
-          : [...previous, userId];
+        setOnlineNotification({ userId, id: Date.now() });
       }
+    };
 
-      return previous.filter((id) => id !== userId);
-    });
+    socket.on("connect", handleConnect);
+    socket.on("connect_error", handleConnectError);
+    socket.on("room-presence", handleRoomPresence);
+    socket.on("presence-update", handlePresenceUpdate);
+    socket.on("receive-message", handleReceiveMessage);
+    socket.on('code-update', handleCodeEditor)
+    socket.connect();
 
-    if (data.isOnline) {
-      setOnlineNotification({ userId, id: Date.now() });
-    }
-  };
+    return () => {
+      socket.off("connect", handleConnect);
+      socket.off("connect_error", handleConnectError);
+      socket.off("room-presence", handleRoomPresence);
+      socket.off("presence-update", handlePresenceUpdate);
+      socket.off("receive-message", handleReceiveMessage);
+      socket.off('code-update', handleCodeEditor)
 
-  socket.on("connect", handleConnect);
-  socket.on("connect_error", handleConnectError);
-  socket.on("room-presence", handleRoomPresence);
-  socket.on("presence-update", handlePresenceUpdate);
-  socket.on("receive-message", handleReceiveMessage);
-  socket.on('code-update',handleCodeEditor)
-  socket.connect();
-
-  return () => {
-    socket.off("connect", handleConnect);
-    socket.off("connect_error", handleConnectError);
-    socket.off("room-presence", handleRoomPresence);
-    socket.off("presence-update", handlePresenceUpdate);
-    socket.off("receive-message", handleReceiveMessage);
-      socket.off('code-update',handleCodeEditor)
-
-    socket.disconnect();
-  };
-}, [inviteCode]);
+      socket.disconnect();
+    };
+  }, [inviteCode]);
 
   // Automatically dismiss the online notification after four seconds.
   useEffect(() => {
@@ -282,59 +323,59 @@ setCode(data.code)
   // CHAT MESSAGE
   // ==========================================
 
-const sendMessage = (event) => {
-  event.preventDefault();
+  const sendMessage = (event) => {
+    event.preventDefault();
 
-  if (!allowChat || !chatMessage.trim()) return;
+    if (!allowChat || !chatMessage.trim()) return;
 
-  if (!socket.connected) {
-    console.error("Socket is not connected");
-    return;
-  }
-
-  socket.emit(
-    "send-message",
-    {
-      roomId: room.id,
-      content: chatMessage.trim(),
-    },
-    (response) => {
-      if (response?.success) {
-        console.log("Message sent successfully:", response);
-        setChatMessage("");
-      } else {
-        console.error("Message failed:", response?.message);
-      }
+    if (!socket.connected) {
+      console.error("Socket is not connected");
+      return;
     }
-  );
-};
 
-const sendCode = (event) => {
-  event.preventDefault();
-
-  if (!allowChat || !chatMessage.trim()) return;
-
-  if (!socket.connected) {
-    console.error("Socket is not connected");
-    return;
-  }
-
-  socket.emit(
-    "code-change",
-    {
-      roomId: room.id,
-      content: chatMessage.trim(),
-    },
-    (response) => {
-      if (response?.success) {
-        console.log("Message sent successfully:", response);
-        setChatMessage("");
-      } else {
-        console.error("Message failed:", response?.message);
+    socket.emit(
+      "send-message",
+      {
+        roomId: room.id,
+        content: chatMessage.trim(),
+      },
+      (response) => {
+        if (response?.success) {
+          console.log("Message sent successfully:", response);
+          setChatMessage("");
+        } else {
+          console.error("Message failed:", response?.message);
+        }
       }
+    );
+  };
+
+  const sendCode = (event) => {
+    event.preventDefault();
+
+    if (!allowChat || !chatMessage.trim()) return;
+
+    if (!socket.connected) {
+      console.error("Socket is not connected");
+      return;
     }
-  );
-};
+
+    socket.emit(
+      "code-change",
+      {
+        roomId: room.id,
+        content: chatMessage.trim(),
+      },
+      (response) => {
+        if (response?.success) {
+          console.log("Message sent successfully:", response);
+          setChatMessage("");
+        } else {
+          console.error("Message failed:", response?.message);
+        }
+      }
+    );
+  };
 
   // ==========================================
   // COPY INVITE CODE
@@ -646,30 +687,54 @@ const sendCode = (event) => {
                   Video Call
                 </div>
 
-                <div className="flex-1 min-h-0 p-2 grid grid-cols-2 grid-rows-2 gap-2 mt-8">
-                  {participants.slice(0, 4).map((participant) => (
-                    <div
-                      key={participant.id}
-                      className="bg-slate-800 rounded-lg relative overflow-hidden flex items-center justify-center"
-                    >
-                      <img
-                        src={`https://i.pravatar.cc/500?u=${participant.id}`}
-                        className="absolute inset-0 w-full h-full object-cover opacity-70"
-                        alt={participant.name}
-                      />
+                <div className="flex-1 min-h-0 p-2 mt-8">
+                  <div className="relative h-full bg-slate-800 rounded-lg overflow-hidden flex items-center justify-center">
 
-                      <div className="absolute bottom-2 left-2 bg-black/50 px-2 py-1 rounded text-white text-xs backdrop-blur-sm">
-                        {participant.name}
-                        {participant.isHost && " (Host)"}
-                      </div>
+                    <video
+                      ref={localVideoRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      className="w-full h-full object-cover"
+                    />
 
-                      <div className="absolute bottom-2 right-2 bg-black/50 p-1.5 rounded-full backdrop-blur-sm">
-                        <Mic className="w-3 h-3 text-white" />
-                      </div>
+                    <div className="absolute bottom-2 left-2 bg-black/50 px-2 py-1 rounded text-white text-xs">
+                      You
                     </div>
-                  ))}
+
+                  </div>
                 </div>
 
+                <div className="grid grid-cols-2 gap-2 h-full">
+
+  {/* Your video */}
+  <div className="relative bg-slate-800 rounded-lg overflow-hidden">
+    <video
+      ref={localVideoRef}
+      autoPlay
+      playsInline
+      muted
+      className="w-full h-full object-cover"
+    />
+    <span className="absolute bottom-2 left-2 text-white text-xs">
+      You
+    </span>
+  </div>
+
+  {/* Other participant's video */}
+  <div className="relative bg-slate-800 rounded-lg overflow-hidden">
+    <video
+      ref={remoteVideoRef}
+      autoPlay
+      playsInline
+      className="w-full h-full object-cover"
+    />
+    <span className="absolute bottom-2 left-2 text-white text-xs">
+      Participant
+    </span>
+  </div>
+
+</div>
                 {/* VIDEO CONTROLS */}
 
                 <div className="h-14 shrink-0 bg-slate-900 border-t border-slate-800 flex items-center justify-center gap-3">
@@ -762,7 +827,7 @@ const sendCode = (event) => {
 
                   <button
                     className="ml-auto text-xs text-slate-400 hover:text-slate-900"
-                    onClick={() => {}}
+                    onClick={() => { }}
                   >
                     Clear
                   </button>
@@ -795,10 +860,10 @@ const sendCode = (event) => {
                   {language === "javascript"
                     ? "js"
                     : language === "cpp"
-                    ? "cpp"
-                    : language === "java"
-                    ? "java"
-                    : "py"}
+                      ? "cpp"
+                      : language === "java"
+                        ? "java"
+                        : "py"}
                 </div>
               </div>
 
@@ -866,18 +931,18 @@ const sendCode = (event) => {
                 language={language}
                 theme="light"
                 value={code}
-onChange={(value) => {
-  const updatedCode = value || "";
+                onChange={(value) => {
+                  const updatedCode = value || "";
 
-  setCode(updatedCode);
+                  setCode(updatedCode);
 
-  if (socket.connected && room?.id) {
-    socket.emit("code-change", {
-      roomId: room.id,
-      code: updatedCode,
-    });
-  }
-}}                options={{
+                  if (socket.connected && room?.id) {
+                    socket.emit("code-change", {
+                      roomId: room.id,
+                      code: updatedCode,
+                    });
+                  }
+                }} options={{
                   minimap: { enabled: false },
                   fontSize: 14,
                   wordWrap: "on",
