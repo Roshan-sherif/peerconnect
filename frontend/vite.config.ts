@@ -18,7 +18,7 @@ export default defineConfig(({ mode }) => {
     server: {
       host: '0.0.0.0',
 allowedHosts: [
-  'meets-brandon-regard-allen.trycloudflare.com'
+  'filters-notifications-plays-moses.trycloudflare.com'
 ],
       proxy: {
         '/api': {
