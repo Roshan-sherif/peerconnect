@@ -12,12 +12,13 @@ const roomRoutes=require('./routes/room.routes')
 const { room } = require("./config/prisma");
 const app = express();
 
-app.use(
-    cors({
-        origin: "http://localhost:5173",
-        credentials: true,
-    })
-);
+
+const allowedOrigins = process.env.CLIENT_ORIGINS.split(",");
+
+app.use(cors({
+  origin: allowedOrigins,
+  credentials: true,
+}));
 
 
 app.use(helmet());

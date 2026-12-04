@@ -1,20 +1,20 @@
 const { signupSchema, loginSchema } = require("../validators/auth.validator")
 const { signupUser, loginUser } = require("../services/auth.service");
 
-
+const cookieOptions = {
+    httpOnly: true,
+    secure: false,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+};
 const signup=async(req,res)=>{
     try{
         const data=signupSchema.parse(req.body)
         const {user,token}=await signupUser(data)
         console.log(user)
 
-        res.cookie('token',token,{
-            httpOnly:true,
-            secure:false,
-            sameSite:'lax',
-            maxAge:7*24*60*60*1000,
-        })
-
+res.cookie("token", token, cookieOptions);
         
         res.status(201).json({
             success:true,

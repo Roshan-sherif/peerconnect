@@ -6,9 +6,10 @@ const authMiddleware =async (req,res,next)=>{
     try {
         console.log('hello')
         
-        const token= req.cookies.token
-        console.log(token)
-        if(!token){
+console.log("Cookies received:", req.cookies);
+console.log("Token received:", req.cookies?.token);
+
+const token = req.cookies?.token;        if(!token){
             return res.status(401).json({
                 success:false,
                 message:'Unauthorized'
