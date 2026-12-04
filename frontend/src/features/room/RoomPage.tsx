@@ -53,8 +53,9 @@ export default function RoomPage() {
 
   const [remoteStream, setRemoteStream] = useState(null);
 
-const peerConnectionRef = useRef(null);
-const remoteVideoRef = useRef(null);
+  const peerConnectionRef = useRef(null);
+  const remoteVideoRef = useRef(null);
+
 
   const localVideoRef = useRef(null);
 
@@ -79,6 +80,11 @@ const remoteVideoRef = useRef(null);
   const [allowChat, setAllowChat] = useState(true);
 
 
+  useEffect(() => {
+    if (remoteVideoRef.current) {
+      remoteVideoRef.current.srcObject = remoteStream;
+    }
+  }, [remoteStream]);
 
   useEffect(() => {
     let stream;
@@ -182,6 +188,39 @@ const remoteVideoRef = useRef(null);
     fetchMessages();
   }, [room?.id]);
 
+const createPeerConnection = () => {
+  const peerConnection = new RTCPeerConnection({
+    iceServers: [
+      {
+        urls: "stun:stun.l.google.com:19302",
+      },
+    ],
+  });
+
+  if (localStream) {
+    localStream.getTracks().forEach((track) => {
+      peerConnection.addTrack(track, localStream);
+    });
+  }
+
+  peerConnection.ontrack = (event) => {
+    setRemoteStream(event.streams[0]);
+  };
+
+  peerConnection.onicecandidate = (event) => {
+    if (event.candidate && room) {
+      socket.emit("video-ice-candidate", {
+        roomId: room.id,
+        candidate: event.candidate,
+      });
+    }
+  };
+
+  peerConnectionRef.current = peerConnection;
+
+  return peerConnection;
+};
+
 
   useEffect(() => {
     if (!inviteCode) return;
@@ -246,12 +285,80 @@ const remoteVideoRef = useRef(null);
       }
     };
 
+    
+const handleVideoOffer = async (data) => {
+  console.log('hello')
+  try {
+    console.log("Video offer received:", data);
+
+    // Create a connection for User B
+    const peerConnection = createPeerConnection();
+
+    // Read User A's invitation
+    await peerConnection.setRemoteDescription(
+      new RTCSessionDescription(data.offer)
+    );
+
+    // Create an answer
+    const answer = await peerConnection.createAnswer();
+
+    // Save the answer
+    await peerConnection.setLocalDescription(answer);
+
+    // Send the answer to User A
+
+    console.log(room)
+    socket.emit("video-answer", {
+      roomId: room.id,
+      answer: answer,
+    });
+
+    console.log("Video answer sent!");
+  } catch (error) {
+    console.error("Error handling video offer:", error);
+  }
+};
+
+  const handleVideoAnswer = async (data) => {
+    try {
+      console.log("Video answer received:", data);
+
+      await peerConnectionRef.current.setRemoteDescription(
+        new RTCSessionDescription(data.answer)
+      );
+
+      console.log("Video connection answer accepted!");
+    } catch (error) {
+      console.error("Error handling video answer:", error);
+    }
+  };
+  const handleIceCandidate = async (data) => {
+  try {
+    if (!peerConnectionRef.current) return;
+
+    await peerConnectionRef.current.addIceCandidate(
+      new RTCIceCandidate(data.candidate)
+    );
+
+    console.log("ICE candidate added successfully");
+
+  } catch (error) {
+    console.error("Error adding ICE candidate:", error);
+  }
+};
+  
+
+
     socket.on("connect", handleConnect);
     socket.on("connect_error", handleConnectError);
     socket.on("room-presence", handleRoomPresence);
     socket.on("presence-update", handlePresenceUpdate);
     socket.on("receive-message", handleReceiveMessage);
     socket.on('code-update', handleCodeEditor)
+    socket.on("video-offer", handleVideoOffer)
+    socket.on("video-answer", handleVideoAnswer);
+    socket.on("video-ice-candidate", handleIceCandidate);
+
     socket.connect();
 
     return () => {
@@ -261,10 +368,15 @@ const remoteVideoRef = useRef(null);
       socket.off("presence-update", handlePresenceUpdate);
       socket.off("receive-message", handleReceiveMessage);
       socket.off('code-update', handleCodeEditor)
+      socket.off("video-offer", handleVideoOffer);
+      socket.off("video-answer", handleVideoAnswer);
+      socket.off("video-ice-candidate", handleIceCandidate);
+
+
 
       socket.disconnect();
     };
-  }, [inviteCode]);
+  }, [inviteCode,room?.id, localStream]);
 
   // Automatically dismiss the online notification after four seconds.
   useEffect(() => {
@@ -307,6 +419,24 @@ const remoteVideoRef = useRef(null);
     );
   }
 
+  
+  const startVideoCall = async () => {
+    if (!localStream || !room) return;
+
+    const peerConnection = createPeerConnection();
+
+    // Create a video call invitation
+    const offer = await peerConnection.createOffer();
+
+    // Save the invitation in our browser
+    await peerConnection.setLocalDescription(offer);
+
+    // Send the invitation to the other participant
+    socket.emit("video-offer", {
+      roomId: room.id,
+      offer: offer,
+    });
+  };
   // ==========================================
   // ROOM PARTICIPANTS
   // ==========================================
@@ -707,34 +837,38 @@ const remoteVideoRef = useRef(null);
 
                 <div className="grid grid-cols-2 gap-2 h-full">
 
-  {/* Your video */}
-  <div className="relative bg-slate-800 rounded-lg overflow-hidden">
-    <video
-      ref={localVideoRef}
-      autoPlay
-      playsInline
-      muted
-      className="w-full h-full object-cover"
-    />
-    <span className="absolute bottom-2 left-2 text-white text-xs">
-      You
-    </span>
-  </div>
+                  {/* Your video */}
+                  <div className="relative bg-slate-800 rounded-lg overflow-hidden">
+                    <video
+                      ref={localVideoRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      className="w-full h-full object-cover"
+                    />
+                    <span className="absolute bottom-2 left-2 text-white text-xs">
+                      You
+                    </span>
+                  </div>
 
-  {/* Other participant's video */}
-  <div className="relative bg-slate-800 rounded-lg overflow-hidden">
-    <video
-      ref={remoteVideoRef}
-      autoPlay
-      playsInline
-      className="w-full h-full object-cover"
-    />
-    <span className="absolute bottom-2 left-2 text-white text-xs">
-      Participant
-    </span>
-  </div>
+                  {/* Other participant's video */}
+                  <div className="relative bg-slate-800 rounded-lg overflow-hidden">
+                    <video
+                      ref={remoteVideoRef}
+                      autoPlay
+                      playsInline
+                      className="w-full h-full object-cover"
+                    />
+                    <span className="absolute bottom-2 left-2 text-white text-xs">
+                      Participant
+                    </span>
+                  </div>
 
-</div>
+                  <button onClick={startVideoCall}>
+  Start Call
+</button>
+
+                </div>
                 {/* VIDEO CONTROLS */}
 
                 <div className="h-14 shrink-0 bg-slate-900 border-t border-slate-800 flex items-center justify-center gap-3">

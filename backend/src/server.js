@@ -23,6 +23,6 @@ const io = new Server(server, {
 io.use(socketAuth)
 registerSocketHandlers(io)
 
-server.listen(PORT, () => {
+server.listen(PORT ,() => {
     console.log(`🚀 Server running on port ${PORT}`);
 });
